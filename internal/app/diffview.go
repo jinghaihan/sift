@@ -237,7 +237,9 @@ func (w *window) fileHeader(c *ui.Context, pal *palette, idx int, f *fileState, 
 					ui.Span{Text: f.Dir(), Color: t.TextMuted},
 					ui.Span{Text: f.Name(), Color: pathColor, Weight: 600},
 				).Font(w.codeFont()).FontSize(13).SingleLine()
-				if f.OldPath != f.Path {
+				if f.history != nil {
+					ui.Text(c, f.history.Label()).FontSize(11).TextColor(t.Warning).SingleLine()
+				} else if f.OldPath != f.Path {
 					ui.Text(c, "from "+f.OldPath).Font(w.codeFont()).FontSize(11).TextColor(t.TextMuted).SingleLine()
 				}
 			})
@@ -259,9 +261,19 @@ func (w *window) fileHeader(c *ui.Context, pal *palette, idx int, f *fileState, 
 		if open.Clicked() {
 			w.openInEditor(f.Path, firstLine(f))
 		}
+		if f.history != nil {
+			w.fileHistoryActions(c, f)
+		}
 		if countable(f) && (f.Additions > 0 || f.Deletions > 0) {
+			tip := lines(f.Additions, "added") + ", " + lines(f.Deletions, "removed")
+			if f.history != nil {
+				tip = "Isolated changes (" + tip + ")"
+			}
 			ui.Row(c).Gap(8).Padding(4, 9).Radius(14).Background(pal.pill).Shrink(0).
-				Tooltip(lines(f.Additions, "added") + ", " + lines(f.Deletions, "removed")).Children(func() {
+				Tooltip(tip).Children(func() {
+				if f.history != nil {
+					ui.Text(c, "Isolated").FontSize(11).TextColor(t.TextMuted)
+				}
 				ui.Text(c, "+"+thousands(f.Additions)).Font(w.codeFont()).FontSize(12).FontWeight(600).TextColor(pal.addText)
 				ui.Text(c, "-"+thousands(f.Deletions)).Font(w.codeFont()).FontSize(12).FontWeight(600).TextColor(pal.delText)
 			})

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/jinghaihan/sift/internal/diff"
 	"github.com/jinghaihan/sift/internal/git"
 	"github.com/jinghaihan/sift/internal/review"
 )
@@ -56,4 +57,48 @@ func TestConflictOnlyFeatureDoesNotLookEmpty(t *testing.T) {
 	if w.source.kind != sourceFeature || w.source.ref != branch {
 		t.Fatal("home did not return to the same feature review")
 	}
+}
+
+func TestFeatureFileHistoryKeepsNetCountsAndShowsFullFile(t *testing.T) {
+	const branch = "feature/vision"
+	const path = "src/face-detector/index.ts"
+	w := newWindow(&git.Repo{Root: t.TempDir()}, source{kind: sourceFeature, ref: branch})
+	w.featureBranch, w.hold = branch, true
+	created, integrated := strings.Repeat("1", 40), strings.Repeat("2", 40)
+	file := review.FileHistory{Path: path, Blob: "file", CreatedBy: created, HasIntegrationEdits: true}
+	w.featureResult = &review.Result{
+		Scope: review.Scope{Branch: branch},
+		Files: []review.FileHistory{file},
+		Uncertain: []review.Uncertain{
+			{Commit: created, Subject: "Create face detector", Paths: []string{path}},
+			{Commit: strings.Repeat("3", 40), Subject: "Unrelated history", Paths: []string{"other.ts"}},
+		},
+		IntegrationEdits: []review.Uncertain{
+			{Commit: integrated, Subject: "Guard the capture session", Reason: "Integration change", Paths: []string{path}},
+		},
+	}
+	w.setFiles(featureReviewFiles(w.featureResult))
+	f := w.files[0]
+	f.history = &file
+	f.newLines = diff.SplitLines(strings.Repeat("const line = 1;\n", 49) + "const finalLine = true;\n")
+	f.oldLines, f.loaded = f.newLines, true
+	w.buildTree()
+	tt := ui.NewTester(w.view, 1100, 760)
+	if !tt.HasText("Feature addition · Integration edits") || statusLetter(f) != "A" || f.Additions != 0 || f.Deletions != 0 {
+		t.Fatal("historical file lost its origin or was counted as isolated changes")
+	}
+	if err := tt.Click("Show full file (50 lines)"); err != nil {
+		t.Fatal(err)
+	}
+	if f.expanded[0].top != 50 {
+		t.Fatal("full file action did not expand the current contents")
+	}
+	snapshot(t, tt, "feature-addition-full-file")
+	if err := tt.Click("Review file history (created in " + shortHash(created) + ")"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("Create face detector") || !tt.HasText("Guard the capture session") || tt.HasText("Unrelated history") {
+		t.Fatal("file history omitted related changes or showed unrelated ones")
+	}
+	snapshot(t, tt, "feature-addition-history")
 }

@@ -87,7 +87,7 @@ func (w *window) loadFeature() {
 				}})
 				if err == nil {
 					result = &value
-					patches = diff.Parse([]byte(value.Patch))
+					patches = featureReviewFiles(&value)
 					content, err = w.featureContents(ctx, result, patches)
 				}
 			}
@@ -96,11 +96,8 @@ func (w *window) loadFeature() {
 			if result == nil {
 				err = fmt.Errorf("load the feature before its historical changes")
 			} else {
-				for _, historical := range result.Uncertain {
-					if historical.Commit == src.ref {
-						patches = diff.Parse([]byte(historical.Patch))
-						break
-					}
+				if historical, ok := result.FilePatch(src.ref); ok {
+					patches = diff.Parse([]byte(historical.Patch))
 				}
 				if patches == nil {
 					err = fmt.Errorf("historical patch not found")
@@ -176,7 +173,15 @@ func (w *window) loadFeature() {
 				f.Generated = git.LooksGenerated(f.Path)
 			}
 			w.setFiles(patches)
+			history := map[string]*review.FileHistory{}
+			if src.kind == sourceFeature {
+				for i := range result.Files {
+					file := &result.Files[i]
+					history[file.Path] = file
+				}
+			}
 			for _, f := range w.files {
+				f.history = history[f.Path]
 				if value, ok := content[f.Path]; ok {
 					value.file = f
 					value.apply()
@@ -191,6 +196,22 @@ func (w *window) loadFeature() {
 			w.buildTree()
 		})
 	})
+}
+
+// The net diff remains the source of change counts. Files with only historical
+// material still get a card so their current contents can be reviewed.
+func featureReviewFiles(result *review.Result) []*diff.File {
+	files := diff.Parse([]byte(result.Patch))
+	paths := map[string]bool{}
+	for _, file := range files {
+		paths[file.Path] = true
+	}
+	for _, file := range result.Files {
+		if !paths[file.Path] {
+			files = append(files, &diff.File{Path: file.Path, OldPath: file.Path, Status: diff.Modified, Fingerprint: file.Blob})
+		}
+	}
+	return files
 }
 
 func (w *window) featureContents(ctx context.Context, result *review.Result, files []*diff.File) (map[string]loaded, error) {
@@ -380,7 +401,13 @@ func (w *window) featureToolbar(c *ui.Context, pal *palette) {
 		w.featureBranchPicker(c)
 		if w.source.kind == sourceHistorical {
 			iconButton(c, iconHouse, "Back to feature review").OnClick(func() { w.setSource(source{kind: sourceFeature, ref: w.featureBranch}) })
-			ui.Text(c, "Historical").FontSize(11).TextColor(t.Warning)
+			label := "Historical"
+			if result := w.featureResult; result != nil {
+				if patch, ok := result.FilePatch(w.source.ref); ok && patch.Reason == "Integration change" {
+					label = patch.Reason
+				}
+			}
+			ui.Text(c, label).FontSize(11).TextColor(t.Warning)
 		}
 		if w.loading {
 			ui.Spinner(c).Size(14, 14).Tooltip(w.loadStatus)
@@ -388,11 +415,11 @@ func (w *window) featureToolbar(c *ui.Context, pal *palette) {
 		ui.Spacer(c)
 		if result := w.featureResult; result != nil && result.Branch == w.featureBranch && len(result.Uncertain) > 0 {
 			iconButton(c, iconAlert, fmt.Sprintf("%d historical conflict patches", len(result.Uncertain))).TextColor(t.Warning).OnClick(func() {
-				if !w.featureHistoryOpen {
-					w.historicalQuery = ""
-					w.historicalRow = 0
+				if w.featureHistoryOpen && w.historicalPath == "" {
+					w.featureHistoryOpen = false
+				} else {
+					w.openFileHistory("")
 				}
-				w.featureHistoryOpen = !w.featureHistoryOpen
 			})
 		}
 		iconButton(c, iconSearch, "Find in diffs (⌘F)").OnClick(func() { w.finding = !w.finding })

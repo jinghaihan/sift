@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/jinghaihan/sift/internal/diff"
 )
 
 var ErrInvalidScope = errors.New("invalid feature history")
@@ -29,23 +31,26 @@ type Options struct {
 // Uncertain is a historical patch that could not be isolated safely. It is
 // separate from Patch, which is the net change of successfully isolated work.
 type Uncertain struct {
-	Commit  string `json:"commit"`
-	Subject string `json:"subject"`
-	Reason  string `json:"reason"`
-	Patch   string `json:"patch"`
+	Commit  string   `json:"commit"`
+	Subject string   `json:"subject"`
+	Reason  string   `json:"reason"`
+	Patch   string   `json:"patch"`
+	Paths   []string `json:"paths,omitempty"`
 }
 
 type Result struct {
 	Scope
-	Provenance   []CommitProvenance `json:"provenance,omitempty"`
-	Tip          string             `json:"tip"`
-	Commits      int                `json:"commits"`
-	Merges       int                `json:"merges"`
-	Imported     int                `json:"imported"`
-	Patch        string             `json:"patch"`
-	Uncertain    []Uncertain        `json:"uncertain,omitempty"`
-	SnapshotPath string             `json:"-"`
-	Baseline     string             `json:"-"`
+	Provenance       []CommitProvenance `json:"provenance,omitempty"`
+	Tip              string             `json:"tip"`
+	Commits          int                `json:"commits"`
+	Merges           int                `json:"merges"`
+	Imported         int                `json:"imported"`
+	Patch            string             `json:"patch"`
+	Files            []FileHistory      `json:"files,omitempty"`
+	IntegrationEdits []Uncertain        `json:"integrationEdits,omitempty"`
+	Uncertain        []Uncertain        `json:"uncertain,omitempty"`
+	SnapshotPath     string             `json:"-"`
+	Baseline         string             `json:"-"`
 }
 
 // Close releases a retained comparison snapshot after its viewer closes.
@@ -110,6 +115,7 @@ func Analyze(ctx context.Context, options Options) (Result, error) {
 	if imported[start] {
 		return result, fmt.Errorf("%w: the first feature commit is already on the integration mainline and its branch provenance is unavailable", ErrInvalidScope)
 	}
+	allCommits := history
 	history, err = featureHistory(history, start, imported, evidence.previous)
 	if err != nil {
 		return result, fmt.Errorf("%w: %v", ErrInvalidScope, err)
@@ -153,6 +159,7 @@ func Analyze(ctx context.Context, options Options) (Result, error) {
 		return result, err
 	}
 
+	creations := map[string]string{}
 	for i, commit := range history {
 		if err = ctx.Err(); err != nil {
 			return result, err
@@ -183,7 +190,7 @@ func Analyze(ctx context.Context, options Options) (Result, error) {
 				return result, showErr
 			}
 			if strings.Contains(patch, "diff --git ") {
-				result.Uncertain = append(result.Uncertain, Uncertain{Commit: commit.ID, Subject: commit.Subject, Reason: "Merge resolution · historical changes", Patch: patch})
+				result.Uncertain = append(result.Uncertain, Uncertain{Commit: commit.ID, Subject: commit.Subject, Reason: "Merge resolution · historical changes", Patch: patch, Paths: patchPaths(patch)})
 			}
 			if role != featureMerge {
 				continue
@@ -219,7 +226,15 @@ func Analyze(ctx context.Context, options Options) (Result, error) {
 					return result, patchErr
 				}
 			}
-			result.Uncertain = append(result.Uncertain, Uncertain{Commit: commit.ID, Subject: commit.Subject, Reason: "Overlapping changes · historical feature patch", Patch: patch})
+			result.Uncertain = append(result.Uncertain, Uncertain{Commit: commit.ID, Subject: commit.Subject, Reason: "Overlapping changes · historical feature patch", Patch: patch, Paths: paths})
+
+			if len(commit.Parents) == 1 {
+				for _, file := range diff.Parse([]byte(patch)) {
+					if file.Status == diff.Added {
+						creations[file.Path] = commit.ID
+					}
+				}
+			}
 
 			// Retain the current background for ambiguous paths. The original
 			// feature patch above remains available rather than being hidden.
@@ -247,6 +262,9 @@ func Analyze(ctx context.Context, options Options) (Result, error) {
 		return result, err
 	}
 	result.Patch, err = work.run(ctx, "diff", "--no-ext-diff", "--no-color", "--find-renames", "--unified=12", strings.TrimSpace(baseline), result.Tip, "--")
+	if err == nil && len(result.Uncertain) > 0 {
+		err = result.collectFileHistory(ctx, r, allCommits, creations, history[len(history)-1].Parents[0])
+	}
 	if err == nil && options.KeepSnapshot {
 		keep = true
 		result.SnapshotPath = work.path

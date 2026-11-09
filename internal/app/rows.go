@@ -6,12 +6,14 @@ import (
 	"github.com/jinghaihan/sift/internal/fileicon"
 	"github.com/jinghaihan/sift/internal/github"
 	"github.com/jinghaihan/sift/internal/highlight"
+	"github.com/jinghaihan/sift/internal/review"
 )
 
 // fileState is a changed file as the review shows it: its change, the
 // contents of both sides once loaded, and what the user did to it.
 type fileState struct {
 	*diff.File
+	history *review.FileHistory
 	// The lines of the old and the new file, and their tokens, once loaded;
 	// loaded is set then, even for files without contents.
 	oldLines, newLines []string
@@ -348,7 +350,7 @@ func (w *window) buildRows() {
 				}
 			}
 		}
-		if len(f.Hunks) > 0 {
+		if len(f.Hunks) > 0 || f.history != nil {
 			addGap(f.gapBefore(len(f.Hunks)))
 		}
 		rows = w.appendUnplaced(rows, idx, f)

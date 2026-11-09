@@ -115,17 +115,11 @@ func (s *Session) Lines(ctx context.Context, path string, side int, historical s
 		ref = s.Result.Baseline
 	}
 	if historical != "" {
-		found := false
-		for _, item := range s.Result.Uncertain {
-			if item.Commit == historical {
-				patch = item.Patch
-				found = true
-				break
-			}
-		}
-		if !found {
+		item, ok := s.Result.FilePatch(historical)
+		if !ok {
 			return nil, fmt.Errorf("historical patch is unavailable")
 		}
+		patch = item.Patch
 		ref = historical
 		if side == 0 {
 			ref += "^1"
@@ -136,6 +130,11 @@ func (s *Session) Lines(ctx context.Context, path string, side int, historical s
 		if f.Path == path || side == 0 && f.OldPath == path {
 			allowed = true
 			break
+		}
+	}
+	if historical == "" && !allowed {
+		for _, file := range s.Result.Files {
+			allowed = allowed || file.Path == path
 		}
 	}
 	if !allowed {

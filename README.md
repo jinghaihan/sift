@@ -37,6 +37,8 @@ The branch picker includes local and fetched remote-tracking branches, such as `
 
 Local branch operation records and saved commit provenance retain feature work after it is merged or fast-forwarded into the integration branch. Recorded synchronization points keep unrelated development out of the review, including when another branch contains the same feature commits.
 
+Files with overlapping changes stay in the main review with a partial-diff label. A file created by the feature keeps its addition marker, even after integration edits. Its card can expand the current file and open its historical feature patches and separately labeled integration edits. Change counts reflect the isolated patch.
+
 When Git history does not identify the range reliably, choose the integration branch from a searchable list, then search the commit messages and select the first feature commit. The selected commit is included in the review; the range extends to the branch's latest commit and is remembered for that branch.
 
 Reviews leave the repository's current branch, working files, and index untouched.

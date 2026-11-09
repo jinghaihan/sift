@@ -79,6 +79,7 @@ type window struct {
 	featureRecord                                           reviewstore.Record
 	featureNeedsScope                                       bool
 	featureHistoryOpen                                      bool
+	historicalPath                                          string
 	featureRange                                            *featureRangeState
 	featureClosing, featureCloseReady, featureQuitRequested bool
 	reviewCommentsOpen                                      bool

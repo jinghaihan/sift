@@ -162,7 +162,7 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 	}
 	switch command {
 	case "analyze":
-		encode(map[string]any{"version": 1, "ok": true, "scope": session.Result.Scope, "revision": session.Result.Tip, "diff": session.Result.Patch, "historical": session.Result.Uncertain, "provenance": session.Result.Provenance, "review": map[string]any{"version": session.Record.Sequence, "revision": session.Record.Tip, "comments": session.Record.Comments, "script": session.Record.Script}})
+		encode(map[string]any{"version": 1, "ok": true, "scope": session.Result.Scope, "revision": session.Result.Tip, "diff": session.Result.Patch, "historical": session.Result.Uncertain, "fileHistory": session.Result.Files, "integrationEdits": session.Result.IntegrationEdits, "provenance": session.Result.Provenance, "review": map[string]any{"version": session.Record.Sequence, "revision": session.Record.Tip, "comments": session.Record.Comments, "script": session.Record.Script}})
 	case "draft list":
 		result(session.Record)
 	case "draft upsert":

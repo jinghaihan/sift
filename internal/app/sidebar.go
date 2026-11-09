@@ -71,7 +71,7 @@ func (w *window) fileVisible(i int) bool {
 // hasContent reports whether a file has something to show: files whose
 // only changes were whitespace, hidden, have nothing.
 func (w *window) hasContent(f *fileState) bool {
-	return len(f.Hunks) > 0 || f.Binary || f.Directory || f.TooLarge || f.Note != "" ||
+	return f.history != nil || len(f.Hunks) > 0 || f.Binary || f.Directory || f.TooLarge || f.Note != "" ||
 		f.Status != diff.Modified || f.OldPath != f.Path || f.ModeChange != ""
 }
 
@@ -92,6 +92,8 @@ func (w *window) fileNote(f *fileState) string {
 		return "Empty file added."
 	case len(f.Hunks) == 0 && f.Status == diff.Deleted:
 		return "Empty file deleted."
+	case len(f.Hunks) == 0 && f.history != nil && f.canExpand():
+		return ""
 	case len(f.Hunks) == 0:
 		return "No changes to show."
 	}
@@ -202,6 +204,9 @@ func statusColor(s diff.Status, pal *palette, t *ui.Theme) ui.Color {
 }
 
 func statusLetter(f *fileState) string {
+	if f.history != nil && f.history.CreatedBy != "" {
+		return "A"
+	}
 	switch f.Status {
 	case diff.Untracked:
 		return "U"
@@ -555,7 +560,15 @@ func (w *window) fileTree(c *ui.Context) {
 					Font(w.codeFont()).FontSize(10).FontWeight(600).TextColor(muted).Shrink(0).
 					Tooltip(lines(f.Additions, "added") + ", " + lines(f.Deletions, "removed"))
 			}
-			letter := statusColor(f.Status, pal, t)
+			status := f.Status
+			statusLabel := status.Label()
+			if f.history != nil {
+				statusLabel = f.history.Label()
+				if f.history.CreatedBy != "" {
+					status = diff.Added
+				}
+			}
+			letter := statusColor(status, pal, t)
 			switch {
 			case selected && focused:
 				letter = t.AccentText
@@ -565,7 +578,7 @@ func (w *window) fileTree(c *ui.Context) {
 				letter = pal.ref
 			}
 			ui.Text(c, statusLetter(f)).Font(w.codeFont()).FontSize(11).FontWeight(700).TextColor(letter).
-				Width(12).TextAlign(ui.Center).Shrink(0).Tooltip(f.Status.Label())
+				Width(12).TextAlign(ui.Center).Shrink(0).Tooltip(statusLabel)
 		})
 	}).Grow(1).Padding(2, 8).Gap(1).Focusable().FocusRing(false).Label("Changed files")
 
